@@ -1426,7 +1426,7 @@
 
   <script>
     const SUPABASE_URL = 'https://qhynmbshphqxdstkarlg.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_urWvFxxXXG3PQxurR9sHTg_jys-OEr6';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFoeW5tYnNocGhxeGRzdGthcmxnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0NzkzODUsImV4cCI6MjExMjA1NTM4NX0.Qd06COdL97fh7L3aNhyrFX1fi_Ji2ZemD8jO9Cwuljg';
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     let publicJobs = [];
@@ -1445,6 +1445,35 @@
       5: '삼산면 내에서 전과가 있다면<br /><span>전과를 모두 입력해 주세요</span>'
     };
 
+    function getDeviceId() {
+      let id = localStorage.getItem('recruit_device_id');
+      if (!id) {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+          id = window.crypto.randomUUID();
+        } else {
+          id = 'dev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 11);
+        }
+        localStorage.setItem('recruit_device_id', id);
+      }
+      return id;
+    }
+
+    function getAppliedJobIds() {
+      try {
+        return JSON.parse(localStorage.getItem('recruit_applied_jobs') || '[]');
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function markJobApplied(jobId) {
+      const list = getAppliedJobIds();
+      if (!list.includes(jobId)) {
+        list.push(jobId);
+        localStorage.setItem('recruit_applied_jobs', JSON.stringify(list));
+      }
+    }
+
     function escapeHtml(str) {
       if (str === null || str === undefined) return '';
       return String(str)
@@ -1462,7 +1491,7 @@
       clearTimeout(window.__toastTimer);
       window.__toastTimer = setTimeout(() => {
         el.classList.remove('show');
-      }, 2600);
+      }, 3200);
     }
 
     function showView(id) {
@@ -1487,11 +1516,6 @@
       const listEl = document.getElementById('job-list');
       const headerEl = document.getElementById('home-header-area');
 
-      if (SUPABASE_URL.includes('YOUR_SUPABASE')) {
-        listEl.innerHTML = '<div style="padding:24px; background:var(--surface); border-radius:16px; color:var(--text-secondary); font-weight:600;">index.html 상단의 SUPABASE_URL과 SUPABASE_ANON_KEY를 입력해 주세요.</div>';
-        return;
-      }
-
       const { data, error } = await sb
         .from('jobs')
         .select('*')
@@ -1499,11 +1523,13 @@
         .order('created_at', { ascending: false });
 
       if (error) {
+        listEl.innerHTML = `<div style="padding:24px; background:var(--danger-soft); border-radius:16px; color:var(--danger); font-weight:700;">DB 연결 오류: ${escapeHtml(error.message)}</div>`;
         showToast('공고를 불러오지 못했어요.');
         return;
       }
 
       publicJobs = data || [];
+      const appliedIds = getAppliedJobIds();
 
       if (publicJobs.length === 0) {
         headerEl.innerHTML = `
@@ -1523,21 +1549,29 @@
         </div>
       `;
 
-      listEl.innerHTML = publicJobs.map((job, idx) => `
-        <div class="job-card" style="animation-delay:${idx * 0.08}s" onclick="selectJob('${job.id}')">
-          <div class="job-card-left">
-            <div class="job-card-title">${escapeHtml(job.title)}</div>
-            <div class="job-card-deadline">~${escapeHtml(job.deadline)}</div>
+      listEl.innerHTML = publicJobs.map((job, idx) => {
+        const isApplied = appliedIds.includes(job.id);
+        return `
+          <div class="job-card" style="animation-delay:${idx * 0.08}s; ${isApplied ? 'opacity:0.65;' : ''}" onclick="selectJob('${job.id}')">
+            <div class="job-card-left">
+              <div class="job-card-title">${escapeHtml(job.title)}</div>
+              <div class="job-card-deadline">~${escapeHtml(job.deadline)}</div>
+            </div>
+            <div class="job-card-badges">
+              ${isApplied ? '<span class="pill-badge" style="background:var(--success);">지원완료</span>' : ''}
+              <span class="pill-badge" style="background:${escapeHtml(job.category_color || '#233B6E')}">${escapeHtml(job.category)}</span>
+              <span class="pill-badge pill-dark">${escapeHtml(job.headcount)}</span>
+            </div>
           </div>
-          <div class="job-card-badges">
-            <span class="pill-badge" style="background:${escapeHtml(job.category_color || '#233B6E')}">${escapeHtml(job.category)}</span>
-            <span class="pill-badge pill-dark">${escapeHtml(job.headcount)}</span>
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
 
     function selectJob(jobId) {
+      if (getAppliedJobIds().includes(jobId)) {
+        showToast('이 컴퓨터에서 이미 지원한 공고예요.');
+        return;
+      }
       selectedJob = publicJobs.find(j => j.id === jobId);
       if (!selectedJob) return;
       document.getElementById('intro-job-title').textContent = `${selectedJob.title}에 지원할게요😎`;
@@ -1689,7 +1723,7 @@
           .upload(filePath, selectedLicenseFile);
 
         if (uploadError) {
-          showToast('이미지 업로드에 실패했어요. 다시 시도해 주세요.');
+          showToast(`이미지 업로드 실패: ${uploadError.message}`);
           btn.disabled = false;
           btn.textContent = '네';
           return;
@@ -1702,6 +1736,7 @@
 
       const payload = {
         job_id: selectedJob.id,
+        device_id: getDeviceId(),
         roblox_nickname: document.getElementById('input-nickname').value.trim(),
         join_date: document.getElementById('input-joindate').value.trim(),
         license_url: licenseUrl,
@@ -1719,10 +1754,17 @@
       btn.textContent = '네';
 
       if (error) {
-        showToast('지원서 제출 중 오류가 발생했어요.');
+        if (error.code === '23505') {
+          markJobApplied(selectedJob.id);
+          showToast('이미 이 컴퓨터에서 지원한 공고예요.');
+          showView('view-home');
+          return;
+        }
+        showToast(`제출 오류: ${error.message}`);
         return;
       }
 
+      markJobApplied(selectedJob.id);
       showView('view-done');
     }
 
@@ -1743,7 +1785,7 @@
 
       const { data, error } = await sb.rpc('check_application_status', { p_nickname: nick });
       if (error) {
-        showToast('조회 중 오류가 발생했어요.');
+        showToast(`조회 오류: ${error.message}`);
         return;
       }
 
@@ -1792,7 +1834,7 @@
       btn.textContent = '로그인';
 
       if (error) {
-        showToast('이메일 또는 비밀번호가 올바르지 않아요.');
+        showToast(`로그인 실패: ${error.message}`);
         return;
       }
 
@@ -1822,7 +1864,8 @@
       ]);
 
       if (jobsRes.error || appsRes.error) {
-        showToast('관리자 데이터를 불러오지 못했어요.');
+        const msg = jobsRes.error ? jobsRes.error.message : appsRes.error.message;
+        showToast(`데이터 로드 오류: ${msg}`);
         return;
       }
 
@@ -1969,7 +2012,7 @@
       }
 
       if (error) {
-        showToast('공고 저장에 실패했어요.');
+        showToast(`저장 실패: ${error.message}`);
         return;
       }
 
@@ -1981,7 +2024,7 @@
     async function toggleJobActive(jobId, nextActive) {
       const { error } = await sb.from('jobs').update({ is_active: nextActive }).eq('id', jobId);
       if (error) {
-        showToast('상태 변경에 실패했어요.');
+        showToast(`상태 변경 실패: ${error.message}`);
         return;
       }
       showToast(nextActive ? '공고가 노출되었습니다.' : '공고가 마감 처리되었습니다.');
@@ -1992,7 +2035,7 @@
       if (!confirm('이 공고와 연결된 지원서도 함께 삭제됩니다. 계속할까요?')) return;
       const { error } = await sb.from('jobs').delete().eq('id', jobId);
       if (error) {
-        showToast('공고 삭제에 실패했어요.');
+        showToast(`삭제 실패: ${error.message}`);
         return;
       }
       showToast('공고가 삭제되었어요.');
@@ -2060,7 +2103,7 @@
     async function updateAppStatus(appId, status) {
       const { error } = await sb.from('applications').update({ status }).eq('id', appId);
       if (error) {
-        showToast('상태 변경에 실패했어요.');
+        showToast(`상태 변경 실패: ${error.message}`);
         return;
       }
       const target = adminApps.find(a => a.id === appId);
@@ -2074,7 +2117,7 @@
       const memo = document.getElementById('admin-memo-input').value.trim();
       const { error } = await sb.from('applications').update({ admin_memo: memo }).eq('id', appId);
       if (error) {
-        showToast('메모 저장에 실패했어요.');
+        showToast(`메모 저장 실패: ${error.message}`);
         return;
       }
       showToast('메모가 저장되었어요.');
@@ -2085,7 +2128,7 @@
       if (!confirm('이 지원서를 영구적으로 삭제할까요?')) return;
       const { error } = await sb.from('applications').delete().eq('id', appId);
       if (error) {
-        showToast('삭제에 실패했어요.');
+        showToast(`삭제 실패: ${error.message}`);
         return;
       }
       closeModal('modal-detail');
@@ -2177,6 +2220,7 @@
       });
     });
 
+    getDeviceId();
     loadPublicJobs();
   </script>
 </body>
