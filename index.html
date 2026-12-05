@@ -501,12 +501,6 @@
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
-    .step-action-row {
-      margin-top: 40px;
-      display: flex;
-      justify-content: flex-end;
-    }
-
     .primary-btn {
       background: var(--accent);
       color: #ffffff;
@@ -1190,10 +1184,6 @@
           <input id="input-criminal" class="underline-input" type="text" placeholder="없다면 '없음'을 입력해 주세요" autocomplete="off" />
         </div>
       </div>
-
-      <div class="step-action-row">
-        <button id="step-next-btn" class="primary-btn" onclick="handleNextStep()">다음</button>
-      </div>
     </div>
   </section>
 
@@ -1436,6 +1426,7 @@
     let currentStep = 1;
     let selectedLicenseFile = null;
     let currentDetailAppId = null;
+    let blankClickCount = 0;
 
     const STEP_HEADLINES = {
       1: '안녕하세요!<br /><span>로블록스 닉네임</span>이 어떻게 돼요?',
@@ -1581,6 +1572,7 @@
     function startApplicationForm() {
       currentStep = 1;
       selectedLicenseFile = null;
+      blankClickCount = 0;
 
       document.getElementById('input-nickname').value = '';
       document.getElementById('input-joindate').value = '';
@@ -1617,9 +1609,7 @@
 
       const progress = Math.min(currentStep * 16, 80);
       document.getElementById('form-progress-bar').style.width = `${progress}%`;
-
-      const nextBtn = document.getElementById('step-next-btn');
-      nextBtn.textContent = currentStep === 5 ? '자기소개서 쓰기' : '다음';
+      blankClickCount = 0;
     }
 
     function handleNextStep() {
@@ -2179,19 +2169,44 @@
       selectedLicenseFile = file;
       document.getElementById('license-btn-label').classList.add('uploaded');
       document.getElementById('license-filename-text').textContent = `업로드된 파일: ${file.name}`;
+      if (currentStep === 3) {
+        setTimeout(() => handleNextStep(), 400);
+      }
+    });
+
+    document.getElementById('input-has-exp').addEventListener('change', (e) => {
+      if (currentStep !== 4) return;
+      if (e.target.value === '없어요') {
+        document.getElementById('input-exp-detail').value = '';
+        setTimeout(() => handleNextStep(), 250);
+      } else if (e.target.value === '있어요') {
+        document.getElementById('input-exp-detail').focus();
+      }
     });
 
     document.getElementById('input-essay').addEventListener('input', (e) => {
       document.getElementById('essay-char-count').textContent = `${e.target.value.length}자`;
     });
 
-    ['input-nickname', 'input-joindate', 'input-exp-detail', 'input-criminal'].forEach(id => {
-      document.getElementById(id).addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          handleNextStep();
-        }
-      });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const formView = document.getElementById('view-form');
+      if (!formView.classList.contains('active')) return;
+      if (e.isComposing) return;
+      e.preventDefault();
+      handleNextStep();
+    });
+
+    document.getElementById('view-form').addEventListener('click', (e) => {
+      if (e.target.closest('input, select, textarea, button, label')) {
+        blankClickCount = 0;
+        return;
+      }
+      blankClickCount += 1;
+      if (blankClickCount >= 3) {
+        showToast('엔터를 누르면 다음으로 넘어가요!');
+        blankClickCount = 0;
+      }
     });
 
     document.getElementById('login-password').addEventListener('keydown', (e) => {
